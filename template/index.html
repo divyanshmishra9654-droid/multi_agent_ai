@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Agent AI Chat</title>
+    <style>
+        body {
+            margin:0; padding:0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .main {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            background:#fff;
+            max-width: 650px;
+            margin: 0 auto;
+            box-shadow: 0 10px 40px rgba(120,96,200,0.08);
+            border-radius: 6px;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            padding: 1rem 2rem;
+            font-size: 1.6rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-radius: 6px 6px 0 0;
+        }
+        .chat-history {
+            flex:1;
+            overflow-y: auto;
+            background: #f7f9fa;
+            padding: 2rem 1rem 1rem 1rem;
+            display: flex;
+            flex-direction: column;
+        }
+        .message {
+            margin-bottom: 1.2rem;
+            max-width: 96%;
+            padding: 1rem 1.2rem;
+            border-radius: 18px;
+            line-height: 1.5;
+            box-shadow: 0 2px 8px rgba(140,140,200,0.06);
+            word-break: break-word;
+            animation: fadeIn 0.5s;
+        }
+        .message.user {
+            align-self: flex-end;
+            background: linear-gradient(120deg,#667eea 15%,#764ba2 90%);
+            color: #fff;
+            border-bottom-right-radius: 6px;
+        }
+        .message.ai {
+            align-self: flex-start;
+            background: #fff;
+            color: #312357;
+            border: 1px solid #ded9fb;
+            border-bottom-left-radius: 6px;
+        }
+        .meta {
+            font-size: 0.8rem;
+            opacity: 0.7;
+            margin-top: 0.35rem;
+        }
+        .input-section {
+            display: flex;
+            padding: 1rem 1.5rem 1.2rem 1.5rem;
+            background: #fff;
+            border-radius: 0 0 6px 6px;
+            gap: 1rem;
+            box-shadow: 0 -8px 40px -12px rgba(120,120,200,0.05);
+        }
+        textarea {
+            flex: 1;
+            border: 1.5px solid #cabafb;
+            border-radius: 14px;
+            font-size: 1.07rem;
+            padding:0.75em 1em;
+            resize: none;
+            font-family: inherit;
+            min-height: 38px;
+            max-height: 160px;
+            transition: border 0.2s;
+        }
+        textarea:focus { outline:none; border-color: #764ba2;}
+        .send-btn, .new-btn {
+            background: linear-gradient(135deg,#667eea,#764ba2);
+            color: #fff;
+            border: none;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 1rem;
+            padding: 0.7rem 1.4rem;
+            cursor: pointer;
+            box-shadow: 0 2px 12px rgba(122,108,233,0.12);
+            transition: transform 0.18s;
+        }
+        .send-btn:active, .new-btn:active { transform:scale(0.98);}
+        .new-btn {
+            background: #b597f6;
+            margin-left: 0.7rem;
+        }
+        .spinner {display:inline-block; width:18px; height:18px; border: 3px solid #c3b7fc; border-radius: 50%; border-top: 3px solid #764ba2; animation:spin 1s linear infinite;}
+        @keyframes spin{100%{transform:rotate(360deg);}}
+        @keyframes fadeIn{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+        @media (max-width:700px) {
+            .main { max-width: 99vw; border-radius:0;}
+            .header {padding:1rem;}
+            .input-section {padding:0.7rem;}
+            .chat-history {padding:1.1rem 0.3rem;}
+        }
+    </style>
+</head>
+<body>
+    <div class="main">
+        <div class="header">
+            <span>🤖 Multi-Agent AI Chat</span>
+            <button class="new-btn" onclick="startNewChat()">New Chat</button>
+        </div>
+        <div class="chat-history" id="chatHistory">
+            <div style="color:#bbb;text-align:center; margin-top:20%;">Ask any question to start the conversation.</div>
+        </div>
+        <form class="input-section" id="inputForm" onsubmit="event.preventDefault(); askQuestion();">
+            <textarea id="query" placeholder="Ask me anything..." rows="1"></textarea>
+            <button class="send-btn" id="askBtn" type="submit">
+                <span id="buttonText">Send</span>
+                <span id="loadingSpinner" style="display:none;" class="spinner"></span>
+            </button>
+        </form>
+    </div>
+    <script>
+        // Store current chatId in localStorage (persist on refresh)
+        let chatId = localStorage.getItem('chatId') || null;
+        let isLoading = false;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            if(chatId) loadChatHistory();
+        });
+
+        function showMessage(msg, sender, timestamp=null) {
+            const div = document.createElement('div');
+            div.className = 'message ' + sender;
+            div.innerHTML = `<div>${msg}</div>`;
+            if (timestamp) div.innerHTML += `<div class="meta">${sender === 'user' ? 'You' : 'AI'} &middot; ${timestamp}</div>`;
+            document.getElementById('chatHistory').appendChild(div);
+        }
+
+        function clearMessages() {
+            document.getElementById('chatHistory').innerHTML = `<div style="color:#bbb;text-align:center; margin-top:20%;">Ask any question to start the conversation.</div>`;
+        }
+
+        function setLoading(loading) {
+            isLoading = loading;
+            document.getElementById('askBtn').disabled = loading;
+            document.getElementById('buttonText').style.display = loading ? 'none' : 'inline';
+            document.getElementById('loadingSpinner').style.display = loading ? 'inline-block' : 'none';
+        }
+
+        async function askQuestion() {
+            if(isLoading) return;
+            const input = document.getElementById('query');
+            const question = input.value.trim();
+            if (!question) return;
+            input.value = '';
+            setLoading(true);
+
+            // Show immediately in UI
+            showMessage(question, 'user', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+
+            try {
+                let payload = { query: question };
+                if (chatId) payload['chat_id'] = chatId;
+                const res = await fetch('/ask', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+
+                if (!res.ok || !data.best_response) throw new Error(data.error || "Unknown error from AI.");
+
+                // Save chatId for session persistence
+                if (data.chat_id) {
+                    chatId = data.chat_id;
+                    localStorage.setItem('chatId', chatId);
+                }
+
+                // Show AI answer
+                showMessage(data.best_response, 'ai', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+                scrollToBottom();
+
+            } catch (e) {
+                showMessage("❌ Error: "+e.message, 'ai');
+            }
+            setLoading(false);
+        }
+
+        function scrollToBottom() {
+            const el = document.getElementById('chatHistory');
+            el.scrollTop = el.scrollHeight;
+        }
+
+        // Loads whole chat history from backend
+        async function loadChatHistory() {
+            if (!chatId) return clearMessages();
+            setLoading(true);
+            try {
+                const res = await fetch(`/chats/${chatId}/messages`);
+                const data = await res.json();
+                clearMessages();
+                if(data && data.messages && data.messages.length) {
+                    for (const msg of data.messages) {
+                        showMessage(msg.message, msg.sender, new Date(msg.timestamp).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }));
+                    }
+                }
+            } catch(e) {
+                clearMessages();
+            }
+            setLoading(false);
+        }
+
+        function startNewChat() {
+            fetch('/chats', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title: `Chat ${new Date().toLocaleString()}`})})
+                .then(r => r.json())
+                .then(data => {
+                    if(data.chat_id){
+                        chatId = data.chat_id;
+                        localStorage.setItem('chatId', chatId);
+                        clearMessages();
+                    }
+                });
+        }
+
+        // Enter key to send
+        document.getElementById('query').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                askQuestion();
+            }
+        });
+
+    </script>
+</body>
+</html>
